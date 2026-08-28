@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qeraser"
+version = "1.0.0"
+description = "Industrial-grade secure data shredder & privacy wiper with CLI and GUI."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+authors = [
+    { name = "QwejayHuang" }
+]
+keywords = ["shredder", "eraser", "file-wiper", "privacy", "security", "gutmann", "dod-5220"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: MacOS X",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: Utilities"
+]
+dependencies = [
+    "PySide6>=6.5.0"
+]
+
+[project.scripts]
+qeraser = "qeraser.cli:main_cli"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["qeraser*"]

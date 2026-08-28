@@ -1,0 +1,13 @@
+LICENSE
+README.md
+pyproject.toml
+qeraser/__init__.py
+qeraser/cli.py
+qeraser/core.py
+qeraser/gui.py
+qeraser.egg-info/PKG-INFO
+qeraser.egg-info/SOURCES.txt
+qeraser.egg-info/dependency_links.txt
+qeraser.egg-info/entry_points.txt
+qeraser.egg-info/requires.txt
+qeraser.egg-info/top_level.txt

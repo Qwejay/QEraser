@@ -1,0 +1,2 @@
+[console_scripts]
+qeraser = qeraser.cli:main_cli
