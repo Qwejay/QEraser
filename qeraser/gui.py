@@ -4,6 +4,7 @@ from datetime import datetime
 import logging
 import math
 import os
+import random
 import sys
 import time
 import traceback
@@ -73,13 +74,21 @@ GUI_DEFAULT_STANDARD = SHRED_STANDARDS[DEFAULT_STANDARD]
 
 def setup_logging():
     try:
-        log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+        if getattr(sys, "frozen", False):
+            # 打包(PyInstaller)模式下包目录不可写，日志改存到用户目录
+            base_dir = os.environ.get("APPDATA") or os.path.expanduser("~")
+            log_dir = os.path.join(base_dir, "QEraser", "logs")
+        else:
+            log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
         os.makedirs(log_dir, exist_ok=True)
         log_file = os.path.join(log_dir, f"QEraser_{datetime.now().strftime('%Y%m%d')}.log")
+        handlers = [logging.FileHandler(log_file, encoding="utf-8")]
+        if sys.stdout is not None or sys.stderr is not None:
+            handlers.append(logging.StreamHandler())
         logging.basicConfig(
             level=logging.INFO,
             format="%(asctime)s - %(levelname)s - %(message)s",
-            handlers=[logging.FileHandler(log_file, encoding="utf-8"), logging.StreamHandler()],
+            handlers=handlers,
         )
     except Exception:
         pass

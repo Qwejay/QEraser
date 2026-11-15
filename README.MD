@@ -61,4 +61,4 @@ qeraser
 
 ## 📄 开源许可
 
-本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源。\n
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源。

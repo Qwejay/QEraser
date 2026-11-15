@@ -1,0 +1,203 @@
+name: Build and Release QEraser
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（例如：1.0.0 或 1.0.1b1）'
+        required: true
+        default: '1.0.0'
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Resolve Version and Release Tag
+        id: version
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            RELEASE_TAG="$REF_NAME"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            RELEASE_TAG="$INPUT_VERSION"
+            if [[ ! "$RELEASE_TAG" =~ ^[vV] ]]; then
+              RELEASE_TAG="v$RELEASE_TAG"
+            fi
+          else
+            echo "Unsupported trigger for release." >&2
+            exit 1
+          fi
+
+          CLEAN_VER="${RELEASE_TAG#v}"
+          CLEAN_VER="${CLEAN_VER#V}"
+
+          # 接受 x.y、x.y.z、x.y.z.w，以及可选的预发布标识
+          if [[ ! "$CLEAN_VER" =~ ^[0-9]+(\.[0-9]+){1,3}([-.]?[0-9A-Za-z.]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version: $CLEAN_VER" >&2
+            exit 1
+          fi
+
+          IS_PRERELEASE=false
+          if [[ "$CLEAN_VER" == *-* || "$CLEAN_VER" =~ [a-zA-Z] ]]; then
+            IS_PRERELEASE=true
+          fi
+
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "clean_version=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+          echo "Release tag: $RELEASE_TAG"
+          echo "Application version: $CLEAN_VER"
+          echo "Prerelease: $IS_PRERELEASE"
+
+      - name: Sync Version to Code
+        shell: python
+        env:
+          QERASER_VERSION: ${{ steps.version.outputs.clean_version }}
+        run: |
+          import os
+          import re
+
+          version = os.environ["QERASER_VERSION"]
+          targets = [
+              ("pyproject.toml", r'(?m)^(version\s*=\s*["\'])[^"\']+(["\'])'),
+              (os.path.join("qeraser", "__init__.py"), r'(__version__\s*=\s*["\'])[^"\']+(["\'])'),
+              (os.path.join("qeraser", "gui.py"), r'(APP_VERSION\s*=\s*["\'])[^"\']+(["\'])'),
+          ]
+
+          for filepath, pattern in targets:
+              if not os.path.isfile(filepath):
+                  raise SystemExit(f"ERROR: {filepath} was not found.")
+              with open(filepath, "r", encoding="utf-8") as f:
+                  content = f.read()
+
+              updated, count = re.subn(
+                  pattern,
+                  lambda m: m.group(1) + version + m.group(2),
+                  content,
+                  count=1,
+              )
+              if not count:
+                  raise SystemExit(f"ERROR: Version pattern not found in {filepath}.")
+              with open(filepath, "w", encoding="utf-8", newline="") as f:
+                  f.write(updated)
+              print(f"Synced {filepath}: {version}")
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller build
+
+      - name: Build PyPI Package
+        run: python -m build --outdir pypi-dist
+
+      - name: Build Windows Executable with PyInstaller
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "run_cli.py")) {
+              throw "未找到入口文件 run_cli.py。"
+          }
+
+          $pyinstallerArgs = @("--noconfirm", "--clean", "--onefile", "--name", "qeraser")
+          if (Test-Path "icon.ico") {
+              $pyinstallerArgs += @("--icon=icon.ico", "--add-data", "icon.ico;.")
+          }
+          $pyinstallerArgs += "run_cli.py"
+
+          pyinstaller @pyinstallerArgs
+          if ($LASTEXITCODE -ne 0) {
+              throw "PyInstaller 编译失败，退出代码：$LASTEXITCODE"
+          }
+
+          if (-not (Test-Path "dist/qeraser.exe")) {
+              throw "编译完成但未找到预期产物：dist/qeraser.exe"
+          }
+          Write-Host "成功生成：dist/qeraser.exe"
+
+      - name: Upload Windows executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QEraser-windows-${{ steps.version.outputs.clean_version }}
+          path: dist/qeraser.exe
+          if-no-files-found: error
+          retention-days: 5
+
+      - name: Upload PyPI distribution artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QEraser-pypi-dist
+          path: pypi-dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Generate changelog
+        id: changelog
+        shell: pwsh
+        run: |
+          $latestCommit = git log -1 --pretty=format:"- %s (%h)" $env:GITHUB_SHA
+          "changelog<<EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $latestCommit | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Create Release and Upload Asset
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: QEraser ${{ steps.version.outputs.clean_version }}
+          body: |
+            ## Latest Change
+
+            ${{ steps.changelog.outputs.changelog }}
+
+            ### 使用方式
+            - 下载 `qeraser.exe`，双击即可启动 GUI 界面与桌面悬浮窗；
+            - 将所在目录加入系统环境变量 `PATH` 后，可在任意终端运行 `qeraser passwords.txt`；
+            - Python 用户可直接通过 `pip install qeraser` 安装使用。
+
+            ---
+            *此版本由 GitHub Actions 自动构建生成。*
+          draft: false
+          prerelease: ${{ steps.version.outputs.is_prerelease }}
+          files: dist/qeraser.exe
+          fail_on_unmatched_files: true
+
+  publish-pypi:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download PyPI distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: QEraser-pypi-dist
+          path: dist
+
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

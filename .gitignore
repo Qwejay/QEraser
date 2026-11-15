@@ -1,0 +1,11 @@
+# PyInstaller 构建产物
+build/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+
+# 运行日志
+qeraser/logs/
